@@ -70,13 +70,13 @@ async function main() {
       if (!keep) doomed = file;
       saved = readSession(file, name);
     }
-    session = await launch(browser);
     for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
       process.on(sig, () => {
         dropSession();
-        session.shutdown().finally(() => process.exit(code));
+        (session ? session.shutdown() : Promise.resolve()).finally(() => process.exit(code));
       });
     }
+    session = await launch(browser);
     const page = await openPage(session.cdp);
     if (saved) await applySession(page, (m, p) => session.cdp.send(m, p), saved);
     for (const [i, route] of routes.entries()) {

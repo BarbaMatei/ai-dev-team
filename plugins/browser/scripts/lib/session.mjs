@@ -35,6 +35,7 @@ export async function saveSession(page, browserSend, file) {
 }
 
 const HOURS_12 = 12 * 3600 * 1000;
+const isPlain = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const refuse = (message) => Object.assign(new Error(message), { code: 2 });
 
 export function readSession(file, name, now = Date.now()) {
@@ -47,7 +48,7 @@ export function readSession(file, name, now = Date.now()) {
   if (stat.mtimeMs < now - HOURS_12) throw refuse(`browser: saved session "${name}" is older than 12 hours; sign in and save it again`);
   try {
     const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (typeof s.origin !== 'string' || !Array.isArray(s.cookies) || typeof s.local !== 'object' || typeof s.session !== 'object') throw new Error('shape');
+    if (typeof s.origin !== 'string' || !Array.isArray(s.cookies) || !isPlain(s.local) || !isPlain(s.session)) throw new Error('shape');
     return s;
   } catch {
     throw refuse(`browser: saved session "${name}" is unreadable; sign in and save it again`);

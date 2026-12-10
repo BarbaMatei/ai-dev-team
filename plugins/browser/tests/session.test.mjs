@@ -132,13 +132,13 @@ test('a save-session name with a slash exits 2 before any browser starts', () =>
 
 const ARGS = ['/account', '--viewports', '390x844', '--session', 'customer'];
 const at = (t) => path.join(t.out, 'account@390x844.png');
-const fresh = (cdp) => {
+const fresh = () => {
   const { t, r } = saved(uniq('a'), uniq('b'));
   assert.equal(r.status, 0, r.stderr);
   fs.rmSync(t.log);
   return t;
 };
-const written = (content, extra = {}) => {
+const written = (content) => {
   const t = setup([]);
   fs.mkdirSync(path.dirname(sessionPath(t, 'customer')), { recursive: true });
   fs.writeFileSync(sessionPath(t, 'customer'), typeof content === 'string' ? content : JSON.stringify(content));
@@ -241,6 +241,15 @@ test('an unreadable session exits 2', () => {
   const s = runShots(t, ARGS);
   assert.equal(s.status, 2);
   assert.equal(s.stderr.trim(), 'browser: saved session "customer" is unreadable; sign in and save it again');
+  assert.equal(fs.existsSync(sessionPath(t, 'customer')), false);
+});
+
+test('a session whose local or session value is null or an array exits 2 as unreadable', () => {
+  for (const bad of [{ local: null, session: {} }, { local: [], session: {} }, { local: {}, session: null }, { local: {}, session: [] }]) {
+    const s = runShots(written({ origin: 'http://localhost:9', cookies: [], ...bad }), ARGS);
+    assert.equal(s.status, 2);
+    assert.equal(s.stderr.trim(), 'browser: saved session "customer" is unreadable; sign in and save it again');
+  }
 });
 
 test('--keep-session or --allow-redirect without --session exits 2 with the usage line', () => {
