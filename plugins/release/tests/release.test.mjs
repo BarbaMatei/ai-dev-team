@@ -355,3 +355,27 @@ test('a .csproj keeps its BOM, CRLF line endings and non-UTF-8 bytes after a bum
     assert.deepEqual(fs.readFileSync(path.join(dir, 'Lib.csproj')), make('1.3.0'));
   }
 });
+
+test('a .NET version file the plugin cannot keep exact exits 2 with one line and writes nothing', () => {
+  const group = (body) => `<Project>\n  <PropertyGroup>\n${body}  </PropertyGroup>\n</Project>\n`;
+  const composed = 'sets <VersionPrefix> or <VersionSuffix>; use one <Version> instead';
+  for (const [text, why] of [
+    [group('    <VersionPrefix>1.2.0</VersionPrefix>\n'), composed],
+    [group('    <Version>1.2.0</Version>\n    <VersionSuffix>beta</VersionSuffix>\n'), composed],
+    [group(`    <Version>1.2.0</Version>\n    <Version Condition="'$(CI)' == 'true'">1.2.1</Version>\n`), 'has more than one <Version>'],
+    [group('    <Version>$(BaseVersion)</Version>\n'), 'has a <Version> that is not a plain x.y.z'],
+    [group('    <Version>1.2.3-beta</Version>\n'), 'has a <Version> that is not a plain x.y.z'],
+    [group('    <TargetFramework>net10.0</TargetFramework>\n'), 'has no <Version>'],
+  ]) {
+    const dir = repo({ 'Lib.csproj': text }, { release: { versionFile: 'Lib.csproj' } });
+    git(dir, 'tag', 'v1.2.0');
+    commit(dir, 'fix: one');
+    const head = git(dir, 'rev-parse', 'HEAD');
+    const r = run(dir, ['--write']);
+    assert.equal(r.code, 2, why);
+    assert.equal(r.err, `release: Lib.csproj ${why}\n`);
+    assert.equal(read(dir, 'Lib.csproj'), text);
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+    assert.equal(git(dir, 'tag', '--list'), 'v1.2.0');
+  }
+});

@@ -62,11 +62,27 @@ function subfolders(root, parent) {
     .sort();
 }
 
+function xmlVersionOrFail(text, vrel) {
+  try {
+    return readXmlVersion(text);
+  } catch (e) {
+    return fail(`release: ${vrel} ${e.message}`);
+  }
+}
+
 function plan(root, pkg, cfg, tags) {
   const vfile = cfg.versionFile ? path.join(pkg.abs, cfg.versionFile) : null;
   const vrel = vfile && toPosix(path.relative(root, vfile));
   const text = vfile && fs.existsSync(vfile) ? fs.readFileSync(vfile, cfg.xml ? 'latin1' : 'utf8') : null;
-  const fileVersion = text === null ? null : cfg.xml ? readXmlVersion(text) : readVersion(text);
+  let fileVersion = null;
+  if (text !== null) {
+    try {
+      fileVersion = cfg.xml ? readXmlVersion(text) : readVersion(text);
+    } catch (e) {
+      if (!cfg.xml) throw e;
+      fail(`release: ${vrel} ${e.message}`);
+    }
+  }
   const last = lastTag(tags, cfg.tag, pkg.name);
   let version;
   let commits = null;
