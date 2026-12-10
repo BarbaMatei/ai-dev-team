@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { projectRoot } from '../scripts/lib/project.mjs';
 
 const drive = fileURLToPath(new URL('../scripts/drive.mjs', import.meta.url));
+const shots = fileURLToPath(new URL('../scripts/shots.mjs', import.meta.url));
 const fake = fileURLToPath(new URL('./fake-cdp.mjs', import.meta.url));
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'browser session-'));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -50,6 +52,15 @@ function withEnv(extra) {
 }
 
 const runDrive = (t) => spawnSync(process.execPath, [drive, t.file, t.out], { cwd: t.dir, env: withEnv(t.env), encoding: 'utf8', timeout: 40000 });
+
+const runShots = (t, args, replies = {}) => {
+  if (Object.keys(replies).length) {
+    const f = path.join(t.dir, 'cdp.json');
+    fs.writeFileSync(f, JSON.stringify({ replies }));
+    t.env.FAKE_CDP_SCRIPT = f;
+  }
+  return spawnSync(process.execPath, [shots, t.out, ...args], { cwd: t.dir, env: withEnv(t.env), encoding: 'utf8', timeout: 40000 });
+};
 
 function sessionPath(t, name) {
   const key = crypto.createHash('sha1').update(projectRoot(t.dir)).digest('hex').slice(0, 12);
@@ -95,6 +106,9 @@ test('the saved session file is readable by its owner only', (t) => {
   if (process.platform === 'win32') return t.skip('no POSIX modes on Windows');
   const { t: c, r } = saved(uniq('a'), uniq('b'));
   assert.equal(r.status, 0, r.stderr);
+  fs.chmodSync(sessionPath(c, 'customer'), 0o644);
+  const again = runDrive(c);
+  assert.equal(again.status, 0, again.stderr);
   assert.equal(fs.statSync(sessionPath(c, 'customer')).mode & 0o077, 0);
 });
 
@@ -114,4 +128,148 @@ test('a save-session name with a slash exits 2 before any browser starts', () =>
   assert.equal(r.status, 2);
   assert.match(r.stderr, /step 1: save-session name may only use letters, digits, dot, dash and underscore/);
   assert.equal(fs.existsSync(t.log), false);
+});
+
+const ARGS = ['/account', '--viewports', '390x844', '--session', 'customer'];
+const at = (t) => path.join(t.out, 'account@390x844.png');
+const fresh = (cdp) => {
+  const { t, r } = saved(uniq('a'), uniq('b'));
+  assert.equal(r.status, 0, r.stderr);
+  fs.rmSync(t.log);
+  return t;
+};
+const written = (content, extra = {}) => {
+  const t = setup([]);
+  fs.mkdirSync(path.dirname(sessionPath(t, 'customer')), { recursive: true });
+  fs.writeFileSync(sessionPath(t, 'customer'), typeof content === 'string' ? content : JSON.stringify(content));
+  return t;
+};
+
+test('a session saved by drive is restored by capture before the first page, then deleted', () => {
+  const secret = uniq('c');
+  const { t, r } = saved(secret, uniq('d'));
+  assert.equal(r.status, 0, r.stderr);
+  fs.rmSync(t.log);
+  const s = runShots(t, ARGS, { 'Runtime.evaluate': [val('/account/')] });
+  assert.equal(s.status, 0, s.stderr);
+  const c = calls(t.log);
+  const set = c.find((x) => x.method === 'Storage.setCookies');
+  assert.equal(set.sessionId, undefined);
+  assert.deepEqual(set.params.cookies, [
+    { name: 'refresh', value: secret, domain: 'localhost', path: '/api/auth', secure: false, httpOnly: true, sameSite: 'Strict', expires: 1893456000 },
+    { name: 'theme', value: 'dark', domain: 'localhost', path: '/', secure: false, httpOnly: false },
+  ]);
+  const script = c.findIndex((x) => x.method === 'Page.addScriptToEvaluateOnNewDocument');
+  assert.ok(script >= 0 && script < c.findIndex((x) => x.method === 'Page.navigate'));
+  assert.deepEqual(lines(s), [at(t)]);
+  assert.equal(fs.existsSync(sessionPath(t, 'customer')), false);
+});
+
+test('the restore script fills missing items on the saved origin only, keeps present ones and keeps odd values exact', () => {
+  const t = written({ origin: 'http://localhost:9', cookies: [], local: { signIn: '1', kept: 'old' }, session: { pass: 'a"b\n</script>\u2028c' } });
+  const s = runShots(t, ARGS, { 'Runtime.evaluate': [val('/account')] });
+  assert.equal(s.status, 0, s.stderr);
+  const { source } = calls(t.log).find((x) => x.method === 'Page.addScriptToEvaluateOnNewDocument').params;
+  const store = (init = {}) => {
+    const m = new Map(Object.entries(init));
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m };
+  };
+  const here = { location: { origin: 'http://localhost:9' }, localStorage: store({ kept: 'new' }), sessionStorage: store() };
+  vm.runInNewContext(source, here);
+  assert.deepEqual(Object.fromEntries(here.localStorage.m), { kept: 'new', signIn: '1' });
+  assert.equal(here.sessionStorage.getItem('pass'), 'a"b\n</script>\u2028c');
+  const other = { location: { origin: 'http://elsewhere.test' }, localStorage: store(), sessionStorage: store() };
+  vm.runInNewContext(source, other);
+  assert.equal(other.localStorage.m.size + other.sessionStorage.m.size, 0);
+  assert.equal(calls(t.log).some((x) => x.method === 'Storage.setCookies'), false);
+});
+
+test('with a session, a page that lands on another path fails the run naming both and its picture is removed', () => {
+  const t = fresh();
+  const s = runShots(t, ARGS, { 'Runtime.evaluate': [val('/login')] });
+  assert.equal(s.status, 1);
+  assert.equal(s.stderr.trim(), 'browser: /account landed on /login; sign in and save the session again, or pass --allow-redirect /account if it redirects by design');
+  assert.equal(s.stdout, '');
+  assert.equal(fs.existsSync(at(t)), false);
+  assert.equal(fs.existsSync(sessionPath(t, 'customer')), false);
+});
+
+test('--allow-redirect lets a route that redirects by design pass', () => {
+  const t = fresh();
+  const s = runShots(t, [...ARGS, '--allow-redirect', '/account'], { 'Runtime.evaluate': [val('/login')] });
+  assert.equal(s.status, 0, s.stderr);
+  assert.deepEqual(lines(s), [at(t)]);
+});
+
+test('--keep-session leaves the session file in place', () => {
+  const t = fresh();
+  const s = runShots(t, [...ARGS, '--keep-session'], { 'Runtime.evaluate': [val('/account')] });
+  assert.equal(s.status, 0, s.stderr);
+  assert.equal(fs.existsSync(sessionPath(t, 'customer')), true);
+});
+
+test('without --session capture sends no session calls and prints only file lines', () => {
+  const t = setup([]);
+  const s = runShots(t, ['/account', '--viewports', '390x844']);
+  assert.equal(s.status, 0, s.stderr);
+  const methods = calls(t.log).map((x) => x.method);
+  for (const m of ['Storage.setCookies', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.evaluate']) assert.ok(!methods.includes(m), m);
+  assert.deepEqual(lines(s), [at(t)]);
+});
+
+test('a missing session exits 2 with one line before any browser starts', () => {
+  const t = setup([]);
+  const s = runShots(t, ARGS);
+  assert.equal(s.status, 2);
+  assert.equal(s.stderr.trim(), 'browser: no saved session "customer"; run a drive steps file that ends with { "save-session": "customer" }');
+  assert.equal(fs.existsSync(t.log), false);
+});
+
+test('a session older than 12 hours exits 2 and is deleted', () => {
+  const t = fresh();
+  const old = new Date(Date.now() - 13 * 3600 * 1000);
+  fs.utimesSync(sessionPath(t, 'customer'), old, old);
+  const s = runShots(t, ARGS);
+  assert.equal(s.status, 2);
+  assert.equal(s.stderr.trim(), 'browser: saved session "customer" is older than 12 hours; sign in and save it again');
+  assert.equal(fs.existsSync(t.log), false);
+  assert.equal(fs.existsSync(sessionPath(t, 'customer')), false);
+});
+
+test('an unreadable session exits 2', () => {
+  const t = written('{');
+  const s = runShots(t, ARGS);
+  assert.equal(s.status, 2);
+  assert.equal(s.stderr.trim(), 'browser: saved session "customer" is unreadable; sign in and save it again');
+});
+
+test('--keep-session or --allow-redirect without --session exits 2 with the usage line', () => {
+  for (const extra of [['--keep-session'], ['--allow-redirect', '/account']]) {
+    const s = runShots(setup([]), ['/account', ...extra]);
+    assert.equal(s.status, 2);
+    assert.match(s.stderr, /^usage: shots.mjs /);
+  }
+});
+
+test('a session name with a slash exits 2 and deletes nothing', () => {
+  const t = written({ origin: 'http://localhost:9', cookies: [], local: {}, session: {} });
+  const outside = path.join(path.dirname(sessionPath(t, 'x')), '..', 'victim.json');
+  fs.writeFileSync(outside, '{}');
+  const s = runShots(t, ['/account', '--session', '../victim']);
+  assert.equal(s.status, 2);
+  assert.equal(s.stderr.trim(), 'browser: session name may only use letters, digits, dot, dash and underscore');
+  assert.equal(fs.existsSync(outside), true);
+});
+
+test('a terminated capture still deletes the session file', async (t) => {
+  if (process.platform === 'win32') return t.skip('no POSIX signals on Windows');
+  const c = fresh();
+  fs.writeFileSync(path.join(c.dir, 'cdp.json'), JSON.stringify({ replies: {} }));
+  c.env.FAKE_CDP_MODE = 'hang';
+  const child = spawn(process.execPath, [shots, c.out, ...ARGS], { cwd: c.dir, env: withEnv(c.env), stdio: 'ignore' });
+  const done = new Promise((res) => child.on('exit', res));
+  for (let i = 0; i < 200 && !(fs.existsSync(c.log) && fs.readFileSync(c.log, 'utf8').includes('Page.navigate')); i++) await new Promise((r) => setTimeout(r, 50));
+  child.kill('SIGTERM');
+  await done;
+  assert.equal(fs.existsSync(sessionPath(c, 'customer')), false);
 });

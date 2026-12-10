@@ -30,5 +30,42 @@ export async function saveSession(page, browserSend, file) {
   const { origin, local, session } = where;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   fs.writeFileSync(file, JSON.stringify({ origin, cookies: kept, local, session }), { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
   return { cookies: kept.length, local: Object.keys(local).length, session: Object.keys(session).length };
+}
+
+const HOURS_12 = 12 * 3600 * 1000;
+const refuse = (message) => Object.assign(new Error(message), { code: 2 });
+
+export function readSession(file, name, now = Date.now()) {
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    throw refuse(`browser: no saved session "${name}"; run a drive steps file that ends with { "save-session": "${name}" }`);
+  }
+  if (stat.mtimeMs < now - HOURS_12) throw refuse(`browser: saved session "${name}" is older than 12 hours; sign in and save it again`);
+  try {
+    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (typeof s.origin !== 'string' || !Array.isArray(s.cookies) || typeof s.local !== 'object' || typeof s.session !== 'object') throw new Error('shape');
+    return s;
+  } catch {
+    throw refuse(`browser: saved session "${name}" is unreadable; sign in and save it again`);
+  }
+}
+
+export function restoreScript({ origin, local, session }) {
+  const saved = JSON.stringify({ origin, local, session });
+  return `(() => {
+  const s = ${saved};
+  if (location.origin !== s.origin) return;
+  for (const [store, items] of [[localStorage, s.local], [sessionStorage, s.session]]) {
+    for (const k of Object.keys(items)) if (store.getItem(k) === null) store.setItem(k, items[k]);
+  }
+})();`;
+}
+
+export async function applySession(page, browserSend, state) {
+  if (state.cookies.length) await browserSend('Storage.setCookies', { cookies: state.cookies });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: restoreScript(state) });
 }
