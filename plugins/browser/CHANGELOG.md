@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 (2026-12-10)
+
+### Features
+
+- capture signed-in pages with a saved session and compare two screenshot folders (#101) ([2247325](https://github.com/BarbaMatei/ai-dev-team/commit/2247325920ae154de3c713b2ba5fefcc04ec14cf))
+
 ## 0.1.1 (2026-11-13)
 
 ### Fixes
