@@ -5,6 +5,7 @@ import path from 'node:path';
 import { prependSection, readVersion, replaceVersion, sectionBody } from './lib/changelog.mjs';
 import { bumpFor, lastTag, nextVersion, readCommits, runGit, tagText } from './lib/commits.mjs';
 import { loadConfig, projectRoot, toPosix } from './lib/project.mjs';
+import { readXmlVersion, writeXmlVersion } from './lib/xml-version.mjs';
 
 const fail = (msg) => {
   throw Object.assign(new Error(msg), { exit: 2 });
@@ -34,7 +35,8 @@ function settings(raw) {
   if (!tag.includes('{version}')) bad('tag', 'must contain {version}');
   const initial = str('initial', '0.1.0');
   if (!/^\d+\.\d+\.\d+$/.test(initial)) bad('initial', 'must look like 1.2.3');
-  return { packages, patch, tag, initial, versionFile: str('versionFile'), changelog: str('changelog', 'CHANGELOG.md') };
+  const versionFile = str('versionFile');
+  return { packages, patch, tag, initial, versionFile, xml: /\.(csproj|props|targets)$/i.test(versionFile ?? ''), changelog: str('changelog', 'CHANGELOG.md') };
 }
 
 function folders(root, globs) {
@@ -63,8 +65,8 @@ function subfolders(root, parent) {
 function plan(root, pkg, cfg, tags) {
   const vfile = cfg.versionFile ? path.join(pkg.abs, cfg.versionFile) : null;
   const vrel = vfile && toPosix(path.relative(root, vfile));
-  const text = vfile && fs.existsSync(vfile) ? fs.readFileSync(vfile, 'utf8') : null;
-  const fileVersion = text === null ? null : readVersion(text);
+  const text = vfile && fs.existsSync(vfile) ? fs.readFileSync(vfile, cfg.xml ? 'latin1' : 'utf8') : null;
+  const fileVersion = text === null ? null : cfg.xml ? readXmlVersion(text) : readVersion(text);
   const last = lastTag(tags, cfg.tag, pkg.name);
   let version;
   let commits = null;
@@ -89,7 +91,7 @@ function apply(root, plans, cfg, single) {
     for (const p of plans) {
       if (p.vfile && p.current !== null) {
         files.push(p.vfile);
-        fs.writeFileSync(p.vfile, replaceVersion(p.text, p.version));
+        fs.writeFileSync(p.vfile, cfg.xml ? writeXmlVersion(p.text, p.version) : replaceVersion(p.text, p.version), cfg.xml ? 'latin1' : 'utf8');
       }
       const log = path.join(p.abs, cfg.changelog);
       if (!fs.existsSync(log)) created.push(log);

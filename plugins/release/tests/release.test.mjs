@@ -325,3 +325,33 @@ test('with the GitHub repository variables set the changelog lines link to the c
   assert.equal(r.code, 0, r.err);
   assert.ok(read(dir, 'CHANGELOG.md').includes(`- linked ([${sha.slice(0, 7)}](https://example.test/o/r/commit/${sha}))`));
 });
+
+const csproj = (v) => `<Project>\n  <!-- <Version>9.9.9</Version> was the old scheme -->\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <Version>${v}</Version>\n    <AssemblyVersion>1.2.3.0</AssemblyVersion>\n  </PropertyGroup>\n</Project>\n`;
+
+test('a .csproj or Directory.Build.props <Version> is released as is first and bumped later, every other byte unchanged', () => {
+  for (const file of ['Lib.csproj', 'Directory.Build.props']) {
+    const dir = repo({ [file]: csproj('1.2.3') }, { release: { versionFile: file } });
+    const first = run(dir, ['--write']);
+    assert.equal(first.code, 0, first.err);
+    assert.match(first.out, /^release \S+ 1\.2\.3 v1\.2\.3 /m);
+    commit(dir, 'feat: add a field');
+    const r = run(dir, ['--write']);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^release \S+ 1\.3\.0 v1\.3\.0 /m);
+    assert.equal(read(dir, file), csproj('1.3.0'));
+    assert.equal(git(dir, 'status', '--porcelain'), '');
+  }
+});
+
+test('a .csproj keeps its BOM, CRLF line endings and non-UTF-8 bytes after a bump', () => {
+  const bom = (v) => Buffer.from(`\uFEFF<Project>\r\n  <PropertyGroup>\r\n    <Version>${v}</Version>\r\n  </PropertyGroup>\r\n</Project>\r\n`, 'utf8');
+  const ansi = (v) => Buffer.from(`<Project>\n  <PropertyGroup>\n    <Authors>Jos\xe9</Authors>\n    <Version>${v}</Version>\n  </PropertyGroup>\n</Project>\n`, 'latin1');
+  for (const make of [bom, ansi]) {
+    const dir = repo({ 'Lib.csproj': make('1.2.3') }, { release: { versionFile: 'Lib.csproj' } });
+    git(dir, 'tag', 'v1.2.3');
+    commit(dir, 'feat: add a field');
+    const r = run(dir, ['--write']);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'Lib.csproj')), make('1.3.0'));
+  }
+});
