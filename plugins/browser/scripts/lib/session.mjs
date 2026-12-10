@@ -12,6 +12,21 @@ export const sessionFile = (root, name) => path.join(stateDir(root), 'sessions',
 
 const PAGE = '({ origin: location.origin, local: { ...localStorage }, session: { ...sessionStorage } })';
 
+const refuse = (message) => Object.assign(new Error(message), { code: 2 });
+
+function checkPrivate(file) {
+  if (typeof process.getuid !== 'function') return;
+  for (let dir = path.dirname(file), i = 0; i < 3; dir = path.dirname(dir), i++) {
+    let st;
+    try {
+      st = fs.lstatSync(dir);
+    } catch {
+      continue;
+    }
+    if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o022) !== 0) throw refuse(`browser: session folder ${dir} is not a private folder of this user; remove it and try again`);
+  }
+}
+
 export async function saveSession(page, browserSend, file) {
   const r = await page.send('Runtime.evaluate', { expression: PAGE, returnByValue: true });
   const where = r.result?.value;
@@ -29,17 +44,18 @@ export async function saveSession(page, browserSend, file) {
   }));
   const { origin, local, session } = where;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify({ origin, cookies: kept, local, session }), { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
+  checkPrivate(file);
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, JSON.stringify({ origin, cookies: kept, local, session }), { flag: 'wx', mode: 0o600 });
   return { cookies: kept.length, local: Object.keys(local).length, session: Object.keys(session).length };
 }
 
 const HOURS_12 = 12 * 3600 * 1000;
 const isPlain = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const refuse = (message) => Object.assign(new Error(message), { code: 2 });
 
 export function readSession(file, name, now = Date.now()) {
   let stat;
+  checkPrivate(file);
   try {
     stat = fs.statSync(file);
   } catch {

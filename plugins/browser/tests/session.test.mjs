@@ -282,3 +282,53 @@ test('a terminated capture still deletes the session file', async (t) => {
   await done;
   assert.equal(fs.existsSync(sessionPath(c, 'customer')), false);
 });
+
+function plan(t) {
+  const file = sessionPath(t, 'customer');
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  return file;
+}
+const stage = (secret) => setup([{ 'save-session': 'customer' }], { cdp: { replies: { 'Storage.getCookies': [cookies(secret)], 'Runtime.evaluate': [val({ origin: 'http://localhost:9', local: {}, session: {} })] } } });
+
+test('a link already at the session file path is replaced and its target is left unchanged', (t) => {
+  if (process.platform === 'win32') return t.skip('symlinks need extra rights on Windows');
+  const c = stage(uniq('a'));
+  const file = plan(c);
+  const target = path.join(c.dir, 'target.txt');
+  fs.writeFileSync(target, 'untouched');
+  fs.symlinkSync(target, file);
+  const r = runDrive(c);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'untouched');
+  assert.equal(fs.lstatSync(file).isSymbolicLink(), false);
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).cookies.length > 0);
+});
+
+test('a sessions folder that is a link to another folder is refused and nothing is written there', (t) => {
+  if (process.platform === 'win32') return t.skip('symlinks need extra rights on Windows');
+  const c = stage(uniq('a'));
+  const file = sessionPath(c, 'customer');
+  const elsewhere = path.join(c.dir, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  fs.mkdirSync(path.dirname(path.dirname(file)), { recursive: true });
+  fs.symlinkSync(elsewhere, path.dirname(file));
+  const r = runDrive(c);
+  assert.equal(r.status, 1);
+  assert.ok(r.stdout.includes(path.dirname(file)), r.stdout);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test('capture refuses a session read through a sessions folder that is a link', (t) => {
+  if (process.platform === 'win32') return t.skip('symlinks need extra rights on Windows');
+  const c = setup([]);
+  const file = sessionPath(c, 'customer');
+  const elsewhere = path.join(c.dir, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, 'customer.json'), JSON.stringify({ origin: 'http://localhost:9', cookies: [], local: {}, session: {} }));
+  fs.mkdirSync(path.dirname(path.dirname(file)), { recursive: true });
+  fs.symlinkSync(elsewhere, path.dirname(file));
+  const s = runShots(c, ARGS);
+  assert.equal(s.status, 2);
+  assert.ok(s.stderr.includes(path.dirname(file)), s.stderr);
+  assert.equal(fs.existsSync(c.log), false);
+});
