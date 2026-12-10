@@ -38,7 +38,7 @@ jobs:
         with: { ref: main, fetch-depth: 0, ssh-key: "${{ secrets.RELEASE_DEPLOY_KEY }}" }
       - uses: BarbaMatei/ai-dev-team/plugins/release@release-v<version>
         id: release
-      - if: steps.release.outputs.released != '[]'
+      - if: ${{ !cancelled() && steps.release.outputs.released != '[]' }}
         env:
           RELEASED: ${{ steps.release.outputs.released }}
         run: echo "$RELEASED"
