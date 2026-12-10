@@ -7,7 +7,7 @@ A small Claude Code plugin marketplace. Each plugin is standalone, written in pl
 | Plugin | Job | Config keys read |
 |---|---|---|
 | [guardrails](plugins/guardrails/README.md) | Secret check and comment gate (git pre-commit and Claude Code hooks), unscoped-test guard, scoped test runner | `secrets`, `comments`, `testGuard`, `tests`, `testLock` |
-| [review](plugins/review/README.md) | Proven code review: findings count only when a failing test proves them; proven bugs fixed one at a time with the owner; evidence-pack PR body | `tests`, `rulesDir`, `areas`, `triggers`, `decisions`, `bugs`, `browser`, `fix` |
+| [review](plugins/review/README.md) | Proven code review: findings count only when a failing test proves them; proven bugs fixed one at a time with the owner; evidence-pack PR body | `tests`, `rulesDir`, `areas`, `triggers`, `decisions`, `bugs`, `browser`, `fix`, `unownedIgnore` |
 | [spec-upkeep](plugins/spec-upkeep/README.md) | Reports stale paths, symbols, commands and links cited in project docs; the check-docs skill fixes them | `docDrift` |
 | [test-quality](plugins/test-quality/README.md) | Flags decorative new tests and maps acceptance criteria to tests (test-critic agent, check-tests and writing-tests skills) | `testQuality` |
 | [metrics](plugins/metrics/README.md) | Records one CSV row per merged PR: time to merge, review counts, token use | `metrics` |
