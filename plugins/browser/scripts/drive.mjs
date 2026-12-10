@@ -57,7 +57,8 @@ async function main() {
     } catch {
       throw fail(`steps file not found: ${stepsFile}`, 2);
     }
-    const cfg = loadBrowser(projectRoot(process.cwd()));
+    const root = projectRoot(process.cwd());
+    const cfg = loadBrowser(root);
     const plan = parseSteps(text, path.dirname(stepsFile), cfg.baseUrl, cfg.moved, cfg.stepTimeoutMs);
     const browser = findBrowser(cfg);
     const outDir = path.resolve(outArg);
@@ -70,13 +71,14 @@ async function main() {
       if (quiet) hidden[quiet]++;
       else process.stdout.write(`${line}\n`);
     };
-    const ctx = { outDir, out: emit };
+    const ctx = { outDir, out: emit, root };
 
     const starting = launch(browser);
     for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
       process.on(sig, () => starting.then((s) => s.shutdown(), () => {}).finally(() => process.exit(code)));
     }
     session = await starting;
+    ctx.cdp = session.cdp;
     const stats = watch(session.cdp, emit);
     const page = await openPage(session.cdp);
     const [w, h] = plan.viewport;

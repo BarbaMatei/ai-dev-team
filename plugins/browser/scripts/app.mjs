@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -9,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadBrowser } from './lib/config.mjs';
 import { killTree, ours } from './lib/proc.mjs';
 import { projectRoot } from './lib/project.mjs';
+import { stateDir } from './lib/session.mjs';
 
 const SUPERVISE = fileURLToPath(new URL('./supervise.mjs', import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,8 +36,7 @@ async function isReady(url) {
 }
 
 function stateFiles(root) {
-  const key = crypto.createHash('sha1').update(root).digest('hex').slice(0, 12);
-  const dir = path.join(os.tmpdir(), 'ai-dev-team-browser', key);
+  const dir = stateDir(root);
   return { dir, file: path.join(dir, 'state.json') };
 }
 

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { saveSession, sessionFile } from './session.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY_INFO = {
@@ -133,6 +134,11 @@ export async function runStep(raw, step, ctx) {
     const file = path.join(ctx.outDir, `${arg}.png`);
     await screenshot(page, file);
     return ctx.out(`shot ${file}`);
+  }
+  if (step.action === 'save-session') {
+    const browserSend = (m, p) => within(ctx.cdp.send(m, p), dl, `${m} timed out after ${dl.ms} ms`);
+    const n = await saveSession(page, browserSend, sessionFile(ctx.root, arg));
+    return ctx.out(`session ${arg} saved (cookies ${n.cookies}, localStorage ${n.local}, sessionStorage ${n.session})`);
   }
   if (step.action === 'eval') {
     const json = JSON.stringify((await evaluate(page, arg, dl)) ?? null);

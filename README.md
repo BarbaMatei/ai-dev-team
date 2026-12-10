@@ -11,7 +11,7 @@ A small Claude Code plugin marketplace. Each plugin is standalone, written in pl
 | [spec-upkeep](plugins/spec-upkeep/README.md) | Reports stale paths, symbols, commands and links cited in project docs; the check-docs skill fixes them | `docDrift` |
 | [test-quality](plugins/test-quality/README.md) | Flags decorative new tests and maps acceptance criteria to tests (test-critic agent, check-tests and writing-tests skills) | `testQuality` |
 | [metrics](plugins/metrics/README.md) | Records one CSV row per merged PR: time to merge, review counts, token use | `metrics` |
-| [browser](plugins/browser/README.md) | Starts and stops the app, takes page screenshots and drives it step by step (clicks, typing, faked replies) with a headless browser | `browser` |
+| [browser](plugins/browser/README.md) | Starts and stops the app, takes page screenshots and drives it step by step (clicks, typing, faked replies) with a headless browser, saves a signed-in session for screenshots and compares two screenshot folders | `browser` |
 | [e2e](plugins/e2e/README.md) | Writes Playwright tests from story acceptance criteria; the browser plugin starts the app | `e2e` |
 | [ui-review](plugins/ui-review/README.md) | Reviews screenshots against design tokens and UI rules; a script checks every contrast claim | `uiReview` |
 | [architect](plugins/architect/README.md) | Proposes features, improvements and gaps from code, specs and open issues; a script checks every cite | `architect`, `rulesDir`, `areas` |

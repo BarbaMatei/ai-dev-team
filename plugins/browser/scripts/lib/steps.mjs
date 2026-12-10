@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseFakes } from './fakes.mjs';
 
 export const KEYS = ['Enter', 'Tab', 'Escape', 'Space', 'Backspace', 'ArrowUp', 'ArrowDown'];
-const ACTIONS = ['go', 'wait', 'until', 'click', 'type', 'press', 'upload', 'eval', 'shot', 'sleep'];
+const ACTIONS = ['go', 'wait', 'until', 'click', 'type', 'press', 'upload', 'eval', 'shot', 'sleep', 'save-session'];
 const EXTRA = new Set(['text', 'files', 'timeoutMs']);
 const FIRST_GO_MS = 60000;
 const TOP = ['viewport', 'timeoutMs', 'fake', 'steps'];
@@ -30,6 +30,7 @@ function parseStep(raw, n, stepsDir, baseUrl, defaultTimeout, hint) {
   if (!isStr(arg)) throw err(`${action} must be a non-empty string`);
   if (action === 'press' && !KEYS.includes(arg)) throw err(`press must be one of ${KEYS.join(', ')}`);
   if (action === 'shot' && !/^[\w.-]+$/.test(arg)) throw err('shot name may only use letters, digits, dot, dash and underscore');
+  if (action === 'save-session' && !/^[\w.-]+$/.test(arg)) throw err('save-session name may only use letters, digits, dot, dash and underscore');
   if (action === 'type') {
     if (typeof raw.text !== 'string') throw err('type needs a "text" string');
     step.text = raw.text;
