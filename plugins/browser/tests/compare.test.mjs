@@ -111,3 +111,27 @@ test('a missing folder, folders without PNGs and a bad tolerance exit 2 with one
   assert.ok(oneLine(run([d.before, d.after, '--tolerance', '100'])).startsWith('usage: compare.mjs'));
   assert.ok(oneLine(run([d.before])).startsWith('usage: compare.mjs'));
 });
+
+test('a symlink already in --out is replaced, not followed onto an input screenshot', { skip: process.platform === 'win32' }, () => {
+  const d = setup({ 'a.png': img(4, 4) }, { 'a.png': img(4, 4, [[0, 0, 0, 0, 0]]) });
+  fs.mkdirSync(d.out);
+  fs.symlinkSync(path.join(d.before, 'a.png'), path.join(d.out, 'a.png'));
+  const original = fs.readFileSync(path.join(d.before, 'a.png'));
+  const r = run([d.before, d.after, '--out', d.out]);
+  assert.equal(r.status, 1, r.stderr);
+  assert.ok(fs.readFileSync(path.join(d.before, 'a.png')).equals(original));
+  assert.equal(fs.lstatSync(path.join(d.out, 'a.png')).isSymbolicLink(), false);
+});
+
+test('--out spelled in different letter case as a compared folder is refused', { skip: process.platform !== 'win32' }, () => {
+  const d = setup({ 'a.png': img(4, 4) }, { 'a.png': img(4, 4, [[0, 0, 0, 0, 0]]) });
+  const r = run([d.before, d.after, '--out', d.before.toUpperCase()]);
+  assert.equal(oneLine(r), 'compare: --out must not be a compared folder');
+});
+
+test('--out pointing at an existing file exits 2 with one line and nothing on stdout', () => {
+  const d = setup({ 'a.png': img(4, 4) }, { 'a.png': img(4, 4, [[0, 0, 0, 0, 0]]) });
+  const file = path.join(d.root, 'plain.txt');
+  fs.writeFileSync(file, 'x');
+  assert.ok(oneLine(run([d.before, d.after, '--out', file])).startsWith('compare: '));
+});

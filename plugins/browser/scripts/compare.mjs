@@ -138,6 +138,7 @@ function main() {
     if (out) {
       fs.mkdirSync(out, { recursive: true });
       const file = path.join(out, name);
+      fs.rmSync(file, { force: true });
       fs.writeFileSync(file, encodePng(a.width, a.height, d.red));
       tail = ` diff ${file}`;
     }
@@ -152,7 +153,6 @@ function main() {
 try {
   main();
 } catch (e) {
-  if (!(e instanceof Fail)) throw e;
-  process.stderr.write(`${e.message}\n`);
+  process.stderr.write(`${e instanceof Fail ? e.message : `compare: ${e.message}`}\n`);
   process.exitCode = 2;
 }
