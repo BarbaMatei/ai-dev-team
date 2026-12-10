@@ -31,7 +31,7 @@
     {
       "name": "browser",
       "source": "./plugins/browser",
-      "description": "Starts and stops the app, takes screenshots of its pages and drives it step by step (clicks, typing, uploads, faked replies, console and network log, saves a signed-in session for screenshots and compares two screenshot folders) with a headless Chromium browser; other plugins use its app, capture, drive and compare skills."
+      "description": "Starts and stops the app, takes screenshots of its pages and drives it step by step (clicks, typing, uploads, faked replies, console and network log) with a headless Chromium browser, saves a signed-in session for screenshots and compares two screenshot folders; other plugins use its app, capture, drive and compare skills."
     },
     {
       "name": "e2e",

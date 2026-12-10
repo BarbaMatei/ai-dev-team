@@ -13,8 +13,8 @@ You compare two folders of screenshots and hand back which pages differ. You cha
 
 ## Steps
 
-1. `node "<scripts>/compare.mjs" <before> <after> --out "<tmp>/compare-<yyyymmdd-hhmmss>" [--tolerance <p>]` (use the current local date and time, with seconds).
-2. Exit 0: all identical. Exit 1: some pages differ, see the list. Exit 2: show stderr and stop.
+1. `node "<scripts>/compare.mjs" "<before>" "<after>" --out "<tmp>/compare-<yyyymmdd-hhmmss>" [--tolerance <p>]` (use the current local date and time, with seconds).
+2. Exit 0: all identical. Exit 1: at least one line is `differs`, `size`, `missing` or `new`, see the list. Exit 2: show stderr and stop.
 
 The default tolerance 0 is the proof: never raise it to make a proof pass. Capture the same routes, viewports and session in both folders. A page that differs between two captures of unchanged code is noisy (animation, clock, random data): fix its state (for example faked replies in a `browser:drive` run), do not raise the tolerance.
 
