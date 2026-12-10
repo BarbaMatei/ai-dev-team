@@ -74,15 +74,7 @@ function plan(root, pkg, cfg, tags) {
   const vfile = cfg.versionFile ? path.join(pkg.abs, cfg.versionFile) : null;
   const vrel = vfile && toPosix(path.relative(root, vfile));
   const text = vfile && fs.existsSync(vfile) ? fs.readFileSync(vfile, cfg.xml ? 'latin1' : 'utf8') : null;
-  let fileVersion = null;
-  if (text !== null) {
-    try {
-      fileVersion = cfg.xml ? readXmlVersion(text) : readVersion(text);
-    } catch (e) {
-      if (!cfg.xml) throw e;
-      fail(`release: ${vrel} ${e.message}`);
-    }
-  }
+  const fileVersion = text === null ? null : cfg.xml ? xmlVersionOrFail(text, vrel) : readVersion(text);
   const last = lastTag(tags, cfg.tag, pkg.name);
   let version;
   let commits = null;
