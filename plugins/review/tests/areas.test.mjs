@@ -277,3 +277,42 @@ test('rules without a file prints usage and exits 2', () => {
   assert.equal(r.code, 2);
   assert.match(r.err, /^review: usage: /);
 });
+
+test('check reports a glob whose folder moved, and exits 0 once it is fixed', () => {
+  const dir = repo(files, cfg);
+  git(dir, ['mv', 'src/auth', 'src/login']);
+  const r = run(dir, 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'auth\tsrc/auth/*.ts\n');
+  put(dir, '.claude/ai-dev-team.json', JSON.stringify({ ...cfg, areas: { auth: ['src/login/*.ts'] } }));
+  const fixed = run(dir, 'check');
+  assert.equal(fixed.code, 0, fixed.err);
+  assert.equal(fixed.out, '');
+});
+
+test('check sees a move that is not staged yet', () => {
+  const dir = repo(files, cfg);
+  fs.renameSync(path.join(dir, 'src', 'auth'), path.join(dir, 'src', 'login'));
+  assert.equal(run(dir, 'check').out, 'auth\tsrc/auth/*.ts\n');
+});
+
+test('check ignores ignored folders and counts new untracked files', () => {
+  const dir = repo({ ...files, '.gitignore': 'build/\n' }, { areas: { gen: ['build/**'], fresh: ['src/fresh/*.ts'] } });
+  put(dir, 'build/out.ts', 'x\n');
+  put(dir, 'src/fresh/a.ts', 'x\n');
+  const r = run(dir, 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'gen\tbuild/**\n');
+});
+
+test('check reports an exclusion glob that matches nothing', () => {
+  const r = run(repo(files, { areas: { auth: ['src/auth/*.ts', '!src/auth/gone/*.ts'] } }), 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'auth\t!src/auth/gone/*.ts\n');
+});
+
+test('check names a trigger that no area defines', () => {
+  const r = run(repo(files, { ...cfg, triggers: ['pay', 'billing'] }), 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'trigger: billing (no such area)\n');
+});
