@@ -87,6 +87,7 @@ function diffImages(a, b) {
 function main() {
   const { before, after, tolerance, out } = parseArgs(process.argv.slice(2));
   for (const d of [before, after]) if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) fail(`compare: folder not found: ${d}`);
+  if (canon(before) === canon(after)) fail('compare: before and after are the same folder');
   if (out) {
     const o = canon(out);
     if ([before, after].some((d) => inside(o, canon(d)))) fail('compare: --out must not be a compared folder');

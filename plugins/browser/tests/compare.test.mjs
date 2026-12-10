@@ -135,3 +135,10 @@ test('--out pointing at an existing file exits 2 with one line and nothing on st
   fs.writeFileSync(file, 'x');
   assert.ok(oneLine(run([d.before, d.after, '--out', file])).startsWith('compare: '));
 });
+
+test('the same folder as before and after exits 2 instead of proving it identical', () => {
+  const d = setup({ 'a.png': img(4, 4) }, {});
+  for (const after of [d.before, path.join(d.before, '.')]) {
+    assert.equal(oneLine(run([d.before, after])), 'compare: before and after are the same folder');
+  }
+});
