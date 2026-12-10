@@ -1,3 +1,5 @@
+import { parseOutput } from './summary.mjs';
+
 const NO_TEST = [
   /No test matches the given testcase filter/,
   /No test is available/,
@@ -7,6 +9,8 @@ const NO_TEST = [
 ];
 
 export function ranNoTest(text) {
+  const s = parseOutput(text, 'dotnet');
+  if (s) return s.total === 0;
   return text.split(/\r?\n/).some((l) => NO_TEST.some((re) => re.test(l)));
 }
 
