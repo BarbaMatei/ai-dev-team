@@ -331,4 +331,5 @@ test('capture refuses a session read through a sessions folder that is a link', 
   assert.equal(s.status, 2);
   assert.ok(s.stderr.includes(path.dirname(file)), s.stderr);
   assert.equal(fs.existsSync(c.log), false);
+  assert.equal(fs.existsSync(path.join(elsewhere, 'customer.json')), true);
 });

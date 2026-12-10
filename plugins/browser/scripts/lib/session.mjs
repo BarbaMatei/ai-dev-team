@@ -14,7 +14,7 @@ const PAGE = '({ origin: location.origin, local: { ...localStorage }, session: {
 
 const refuse = (message) => Object.assign(new Error(message), { code: 2 });
 
-function checkPrivate(file) {
+export function checkPrivate(file) {
   if (typeof process.getuid !== 'function') return;
   for (let dir = path.dirname(file), i = 0; i < 3; dir = path.dirname(dir), i++) {
     let st;

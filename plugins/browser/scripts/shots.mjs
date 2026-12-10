@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { fail, findBrowser, launch, openPage, shoot } from './lib/browser.mjs';
 import { loadBrowser } from './lib/config.mjs';
 import { projectRoot } from './lib/project.mjs';
-import { applySession, readSession, sessionFile } from './lib/session.mjs';
+import { applySession, checkPrivate, readSession, sessionFile } from './lib/session.mjs';
 
 const USAGE = 'usage: shots.mjs <out-dir> <route>... [--viewports 390x844,1280x800] [--wait 5000] [--session <name> [--keep-session] [--allow-redirect <route>]...]';
 const usage = () => Object.assign(new Error(USAGE), { code: 2 });
@@ -67,6 +67,7 @@ async function main() {
     let saved;
     if (name !== undefined) {
       const file = sessionFile(root, name);
+      checkPrivate(file);
       if (!keep) doomed = file;
       saved = readSession(file, name);
     }
