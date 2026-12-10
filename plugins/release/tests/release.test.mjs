@@ -396,7 +396,7 @@ function actionStep(dir, { latest = 'auto', ghFails = true } = {}) {
   fs.writeFileSync(output, '');
   fs.writeFileSync(ghLog, '');
   const env = { ...cleanEnv(), GITHUB_ACTION_PATH: slash(path.dirname(actionYml)), GITHUB_OUTPUT: slash(output), GITHUB_REF_NAME: 'main', RUNNER_TEMP: slash(temp), INPUT_LATEST: latest };
-  const gh = `gh() { echo "$*" >> "${slash(ghLog)}"; return ${ghFails ? 1 : 0}; }`;
+  const gh = `gh() { printf '<%s>\n' "$@" >> "${slash(ghLog)}"; return ${ghFails ? 1 : 0}; }`;
   const script = body.replaceAll('${{ github.token }}', 'x');
   const r = spawnSync('bash', ['-c', `${gh}\n${script}`], { cwd: dir, env, encoding: 'utf8' });
   return { code: r.status, err: r.stderr, output: fs.readFileSync(output, 'utf8'), gh: fs.readFileSync(ghLog, 'utf8') };
@@ -440,8 +440,10 @@ test('latest "false" creates the release page with --latest=false, "auto" withou
     commit(dir, 'fix: only a', 'pkgs/a/x.txt');
     const r = actionStep(dir, { latest, ghFails: false });
     assert.equal(r.code, 0, r.err);
-    assert.match(r.gh, /^release create a-v0\.1\.1 --title a 0\.1\.1 --notes-file .+\n$/);
-    assert.equal(r.gh.includes('--latest=false'), latest === 'false');
+    const args = r.gh.replace(/\r/g, '').trimEnd().split('\n');
+    assert.deepEqual(args.slice(0, 6), ['<release>', '<create>', '<a-v0.1.1>', '<--title>', '<a 0.1.1>', '<--notes-file>']);
+    assert.equal(args.length, latest === 'false' ? 8 : 7);
+    assert.equal(args[7], latest === 'false' ? '<--latest=false>' : undefined);
   }
   const { dir, bare } = threeWithOrigin();
   commit(dir, 'fix: only a', 'pkgs/a/x.txt');
