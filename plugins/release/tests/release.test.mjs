@@ -325,3 +325,132 @@ test('with the GitHub repository variables set the changelog lines link to the c
   assert.equal(r.code, 0, r.err);
   assert.ok(read(dir, 'CHANGELOG.md').includes(`- linked ([${sha.slice(0, 7)}](https://example.test/o/r/commit/${sha}))`));
 });
+
+const csproj = (v) => `<Project>\n  <!-- <Version>9.9.9</Version> was the old scheme -->\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <Version>${v}</Version>\n    <AssemblyVersion>1.2.3.0</AssemblyVersion>\n  </PropertyGroup>\n</Project>\n`;
+
+test('a .csproj or Directory.Build.props <Version> is released as is first and bumped later, every other byte unchanged', () => {
+  for (const file of ['Lib.csproj', 'Directory.Build.props']) {
+    const dir = repo({ [file]: csproj('1.2.3') }, { release: { versionFile: file } });
+    const first = run(dir, ['--write']);
+    assert.equal(first.code, 0, first.err);
+    assert.match(first.out, /^release \S+ 1\.2\.3 v1\.2\.3 /m);
+    commit(dir, 'feat: add a field');
+    const r = run(dir, ['--write']);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^release \S+ 1\.3\.0 v1\.3\.0 /m);
+    assert.equal(read(dir, file), csproj('1.3.0'));
+    assert.equal(git(dir, 'status', '--porcelain'), '');
+  }
+});
+
+test('a .csproj keeps its BOM, CRLF line endings and non-UTF-8 bytes after a bump', () => {
+  const bom = (v) => Buffer.from(`\uFEFF<Project>\r\n  <PropertyGroup>\r\n    <Version>${v}</Version>\r\n  </PropertyGroup>\r\n</Project>\r\n`, 'utf8');
+  const ansi = (v) => Buffer.from(`<Project>\n  <PropertyGroup>\n    <Authors>Jos\xe9</Authors>\n    <Version>${v}</Version>\n  </PropertyGroup>\n</Project>\n`, 'latin1');
+  for (const make of [bom, ansi]) {
+    const dir = repo({ 'Lib.csproj': make('1.2.3') }, { release: { versionFile: 'Lib.csproj' } });
+    git(dir, 'tag', 'v1.2.3');
+    commit(dir, 'feat: add a field');
+    const r = run(dir, ['--write']);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'Lib.csproj')), make('1.3.0'));
+  }
+});
+
+test('a .NET version file the plugin cannot keep exact exits 2 with one line and writes nothing', () => {
+  const group = (body) => `<Project>\n  <PropertyGroup>\n${body}  </PropertyGroup>\n</Project>\n`;
+  const composed = 'sets <VersionPrefix> or <VersionSuffix>; use one <Version> instead';
+  for (const [text, why] of [
+    [group('    <VersionPrefix>1.2.0</VersionPrefix>\n'), composed],
+    [group('    <Version>1.2.0</Version>\n    <VersionSuffix>beta</VersionSuffix>\n'), composed],
+    [group(`    <Version>1.2.0</Version>\n    <Version Condition="'$(CI)' == 'true'">1.2.1</Version>\n`), 'has more than one <Version>'],
+    [group('    <Version>$(BaseVersion)</Version>\n'), 'has a <Version> that is not a plain x.y.z'],
+    [group('    <Version>1.2.3-beta</Version>\n'), 'has a <Version> that is not a plain x.y.z'],
+    [group('    <TargetFramework>net10.0</TargetFramework>\n'), 'has no <Version>'],
+    ['<Project>\n  <ItemGroup>\n    <PackageReference Include="Dep">\n      <Version>13.0.1</Version>\n    </PackageReference>\n  </ItemGroup>\n</Project>\n', 'has no <Version>'],
+    [group('    <Version>1.2.0</Version>\n    <PackageVersion>1.0.0</PackageVersion>\n'), 'sets <PackageVersion>, so the packed version could differ from the tag'],
+  ]) {
+    const dir = repo({ 'Lib.csproj': text }, { release: { versionFile: 'Lib.csproj' } });
+    git(dir, 'tag', 'v1.2.0');
+    commit(dir, 'fix: one');
+    const head = git(dir, 'rev-parse', 'HEAD');
+    const r = run(dir, ['--write']);
+    assert.equal(r.code, 2, why);
+    assert.equal(r.err, `release: Lib.csproj ${why}\n`);
+    assert.equal(read(dir, 'Lib.csproj'), text);
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+    assert.equal(git(dir, 'tag', '--list'), 'v1.2.0');
+  }
+});
+
+const actionYml = fileURLToPath(new URL('../action.yml', import.meta.url));
+const hasBash = spawnSync('bash', ['-c', 'command -v node'], { env: cleanEnv() }).status === 0;
+const noBash = hasBash ? false : 'bash with node is not available';
+const slash = (p) => p.replaceAll('\\', '/');
+
+function actionStep(dir, { latest = 'auto', ghFails = true } = {}) {
+  const yml = fs.readFileSync(actionYml, 'utf8').replace(/\r\n/g, '\n');
+  const body = yml.slice(yml.indexOf('run: |\n') + 7).split('\n').map((l) => l.slice(8)).join('\n');
+  const temp = fs.mkdtempSync(path.join(base, 'runner-'));
+  const output = path.join(temp, 'github-output.txt');
+  const ghLog = path.join(temp, 'gh-args.txt');
+  fs.writeFileSync(output, '');
+  fs.writeFileSync(ghLog, '');
+  const env = { ...cleanEnv(), GITHUB_ACTION_PATH: slash(path.dirname(actionYml)), GITHUB_OUTPUT: slash(output), GITHUB_REF_NAME: 'main', RUNNER_TEMP: slash(temp), INPUT_LATEST: latest };
+  const gh = `gh() { printf '<%s>\n' "$@" >> "${slash(ghLog)}"; return ${ghFails ? 1 : 0}; }`;
+  const script = body.replaceAll('${{ github.token }}', 'x');
+  const r = spawnSync('bash', ['-c', `${gh}\n${script}`], { cwd: dir, env, encoding: 'utf8' });
+  return { code: r.status, err: r.stderr, output: fs.readFileSync(output, 'utf8'), gh: fs.readFileSync(ghLog, 'utf8') };
+}
+
+function threeWithOrigin() {
+  const dir = repo(
+    { 'pkgs/a/package.json': pkgJson('0.1.0'), 'pkgs/b/package.json': pkgJson('0.1.0'), 'pkgs/c/package.json': pkgJson('0.1.0') },
+    { release: { packages: ['pkgs/*'], versionFile: 'package.json', tag: '{name}-v{version}' } },
+  );
+  for (const p of ['a', 'b', 'c']) git(dir, 'tag', `${p}-v0.1.0`);
+  const bare = `${dir}-origin.git`;
+  git(base, 'init', '--bare', '-q', '-b', 'main', bare);
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', 'origin', 'main', '--tags');
+  return { dir, bare };
+}
+
+test('the action outputs the packages whose tags it pushed, even when a release page fails', { skip: noBash }, () => {
+  const { dir, bare } = threeWithOrigin();
+  put(dir, 'pkgs/a/x.txt', '1');
+  put(dir, 'pkgs/b/x.txt', '1');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'feat: shared change');
+  const r = actionStep(dir);
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.output, 'released=[{"name":"a","version":"0.2.0","tag":"a-v0.2.0"},{"name":"b","version":"0.2.0","tag":"b-v0.2.0"}]\n');
+  assert.equal(git(bare, 'tag', '--list'), 'a-v0.1.0\na-v0.2.0\nb-v0.1.0\nb-v0.2.0\nc-v0.1.0');
+});
+
+test('with nothing to release the action outputs an empty list', { skip: noBash }, () => {
+  const { dir } = threeWithOrigin();
+  const r = actionStep(dir);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.output, 'released=[]\n');
+});
+
+test('latest "false" creates the release page with --latest=false, "auto" without it, anything else stops first', { skip: noBash }, () => {
+  for (const latest of ['false', 'auto']) {
+    const { dir } = threeWithOrigin();
+    commit(dir, 'fix: only a', 'pkgs/a/x.txt');
+    const r = actionStep(dir, { latest, ghFails: false });
+    assert.equal(r.code, 0, r.err);
+    const args = r.gh.replace(/\r/g, '').trimEnd().split('\n');
+    assert.deepEqual(args.slice(0, 6), ['<release>', '<create>', '<a-v0.1.1>', '<--title>', '<a 0.1.1>', '<--notes-file>']);
+    assert.equal(args.length, latest === 'false' ? 8 : 7);
+    assert.equal(args[7], latest === 'false' ? '<--latest=false>' : undefined);
+  }
+  const { dir, bare } = threeWithOrigin();
+  commit(dir, 'fix: only a', 'pkgs/a/x.txt');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const r = actionStep(dir, { latest: 'no', ghFails: false });
+  assert.equal(r.code, 2);
+  assert.equal(r.err, 'release: input latest must be auto or false\n');
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  assert.equal(git(bare, 'tag', '--list'), 'a-v0.1.0\nb-v0.1.0\nc-v0.1.0');
+});
