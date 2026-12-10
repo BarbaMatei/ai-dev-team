@@ -7,9 +7,11 @@ export function parseOutput(text, format) {
     let passed = 0;
     let failed = 0;
     let seen = false;
+    let block = false;
     for (const l of lines) {
       if (/No test matches the given testcase filter|No test is available/.test(l)) seen = true;
-      const mtp = /^ {2}(total|failed|succeeded): (\d+)(?: |$)/.exec(l);
+      block = /^Test run summary: /.test(l) || (block && l.startsWith('  '));
+      const mtp = block && /^ {2}(total|failed|succeeded): (\d+)(?: |$)/.exec(l);
       if (mtp) {
         seen = true;
         const n = Number(mtp[2]);

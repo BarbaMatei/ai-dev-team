@@ -226,6 +226,7 @@ test('ranNoTest trusts the summed test total over per-project no-match lines', (
   assert.equal(ranNoTest('Test run summary: Zero tests ran - /w/A.Tests.dll (net8.0|x64)\n  total: 0\n  failed: 0\n  succeeded: 0\n  skipped: 0'), true);
   assert.equal(ranNoTest('{\n  total: 3,\n}\nNo test files found'), true);
   assert.equal(ranNoTest(`${none('A')}\n${total3}`), false);
+  assert.equal(ranNoTest('stdout | x\n{\n  a: 1,\n  failed: 0\n}\n      Tests  3 passed (3)'), false);
 });
 
 test("--replace-file puts the file's one line, double quotes included, on the target line", () => {
