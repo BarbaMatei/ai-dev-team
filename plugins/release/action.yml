@@ -4,6 +4,10 @@ inputs:
   node-version:
     description: Node version used to run the release script
     default: "22"
+outputs:
+  released:
+    description: JSON array of {"name","version","tag"}, one per tag pushed; [] when nothing was released
+    value: ${{ steps.release.outputs.released }}
 runs:
   using: composite
   steps:
@@ -11,6 +15,7 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
     - name: Release
+      id: release
       shell: bash
       run: |
         set -euo pipefail
@@ -19,10 +24,12 @@ runs:
         out="$RUNNER_TEMP/release-output.txt"
         node "$GITHUB_ACTION_PATH/scripts/release.mjs" --write | tee "$out"
         if ! grep -q '^release ' "$out"; then
+          echo "released=[]" >> "$GITHUB_OUTPUT"
           echo "nothing to release"
           exit 0
         fi
         git push --atomic origin "HEAD:${GITHUB_REF_NAME}" --follow-tags
+        node "$GITHUB_ACTION_PATH/scripts/released.mjs" "$out" >> "$GITHUB_OUTPUT"
         failed=""
         while read -r kind name version tag notes; do
           if [ "$kind" = "release" ]; then

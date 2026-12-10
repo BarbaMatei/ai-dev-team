@@ -379,3 +379,51 @@ test('a .NET version file the plugin cannot keep exact exits 2 with one line and
     assert.equal(git(dir, 'tag', '--list'), 'v1.2.0');
   }
 });
+
+const actionYml = fileURLToPath(new URL('../action.yml', import.meta.url));
+const hasBash = spawnSync('bash', ['-c', 'command -v node'], { env: cleanEnv() }).status === 0;
+const noBash = hasBash ? false : 'bash with node is not available';
+const slash = (p) => p.replaceAll('\\', '/');
+
+function actionStep(dir) {
+  const yml = fs.readFileSync(actionYml, 'utf8').replace(/\r\n/g, '\n');
+  const body = yml.slice(yml.indexOf('run: |\n') + 7).split('\n').map((l) => l.slice(8)).join('\n');
+  const temp = fs.mkdtempSync(path.join(base, 'runner-'));
+  const output = path.join(temp, 'github-output.txt');
+  fs.writeFileSync(output, '');
+  const env = { ...cleanEnv(), GITHUB_ACTION_PATH: slash(path.dirname(actionYml)), GITHUB_OUTPUT: slash(output), GITHUB_REF_NAME: 'main', RUNNER_TEMP: slash(temp) };
+  const r = spawnSync('bash', ['-c', `gh() { return 1; }\n${body.replaceAll('${{ github.token }}', 'x')}`], { cwd: dir, env, encoding: 'utf8' });
+  return { code: r.status, err: r.stderr, output: fs.readFileSync(output, 'utf8') };
+}
+
+function threeWithOrigin() {
+  const dir = repo(
+    { 'pkgs/a/package.json': pkgJson('0.1.0'), 'pkgs/b/package.json': pkgJson('0.1.0'), 'pkgs/c/package.json': pkgJson('0.1.0') },
+    { release: { packages: ['pkgs/*'], versionFile: 'package.json', tag: '{name}-v{version}' } },
+  );
+  for (const p of ['a', 'b', 'c']) git(dir, 'tag', `${p}-v0.1.0`);
+  const bare = `${dir}-origin.git`;
+  git(base, 'init', '--bare', '-q', '-b', 'main', bare);
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', 'origin', 'main', '--tags');
+  return { dir, bare };
+}
+
+test('the action outputs the packages whose tags it pushed, even when a release page fails', { skip: noBash }, () => {
+  const { dir, bare } = threeWithOrigin();
+  put(dir, 'pkgs/a/x.txt', '1');
+  put(dir, 'pkgs/b/x.txt', '1');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'feat: shared change');
+  const r = actionStep(dir);
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.output, 'released=[{"name":"a","version":"0.2.0","tag":"a-v0.2.0"},{"name":"b","version":"0.2.0","tag":"b-v0.2.0"}]\n');
+  assert.equal(git(bare, 'tag', '--list'), 'a-v0.1.0\na-v0.2.0\nb-v0.1.0\nb-v0.2.0\nc-v0.1.0');
+});
+
+test('with nothing to release the action outputs an empty list', { skip: noBash }, () => {
+  const { dir } = threeWithOrigin();
+  const r = actionStep(dir);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.output, 'released=[]\n');
+});
