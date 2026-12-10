@@ -12,7 +12,7 @@ Works out each package's next version from conventional commits, updates its ver
 { "release": { "packages": ["plugins/*"], "versionFile": ".claude-plugin/plugin.json", "tag": "{name}-v{version}", "patch": "any" } }
 ```
 
-Defaults: `packages` `["."]`, `tag` `"v{version}"`, `patch` `["fix","perf"]` (or `"any"`), `initial` `"0.1.0"`. Also `changelog` (file name per package). The action commits as `github-actions[bot]`.
+Defaults: `packages` `["."]`, `tag` `"v{version}"`, `patch` `["fix","perf"]` (or `"any"`), `initial` `"0.1.0"`. Also `changelog` (file name per package). `versionFile` (inside each package) is JSON with a top-level `"version"`, or a `.csproj`, `.props` or `.targets` file with one plain `<Version>x.y.z</Version>`; a missing, repeated or composed version (`<VersionPrefix>`, `<VersionSuffix>`) stops the release with one line. The action commits as `github-actions[bot]`.
 
 ## Bump rules
 
@@ -25,11 +25,8 @@ Defaults: `packages` `["."]`, `tag` `"v{version}"`, `patch` `["fix","perf"]` (or
 
 ```yaml
 on:
-  push:
-    branches: [main]
-concurrency:
-  group: release
-  cancel-in-progress: false
+  push: { branches: [main] }
+concurrency: { group: release, cancel-in-progress: false }
 permissions:
   contents: write
 jobs:
@@ -38,18 +35,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        with: { ref: main, fetch-depth: 0, ssh-key: "${{ secrets.RELEASE_DEPLOY_KEY }}" }
       - uses: BarbaMatei/ai-dev-team/plugins/release@release-v<version>
+        id: release
+      - if: steps.release.outputs.released != '[]'
+        env:
+          RELEASED: ${{ steps.release.outputs.released }}
+        run: echo "$RELEASED"
 ```
 
-Use the latest `release-v...` tag of this repository for `<version>`.
+Use the latest `release-v...` tag of this repository for `<version>`. The `released` output is a JSON array of `{"name","version","tag"}`, one per tag pushed (`[]` when nothing was released), for a later pack or push step.
 
 ## Good to know
 
 - The checkout needs the full history and tags, or every package looks like a first release.
 - A protected branch needs a key that may bypass the protection; the built-in token cannot push to it.
 - Pushes made with the built-in token do not start other workflows; pushes made with a deploy key do, so skip the `chore(release)` commits as above.
+
 - For a project with one version, semantic-release is the usual choice; this plugin is for repositories that release several packages separately.
