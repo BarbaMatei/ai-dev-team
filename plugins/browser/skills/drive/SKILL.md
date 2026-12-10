@@ -1,6 +1,6 @@
 ---
 name: drive
-description: Use when you must act in the running web app like a person, for example to check a bug's reproduction steps before handing them to someone. Boots the app if it is not running, runs a steps file (go, wait, click, type, press, upload, eval, shot) in a headless Chromium browser and returns the console and network log. Args - <steps.json> [--keep].
+description: Use when you must act in the running web app like a person, for example to check a bug's reproduction steps before handing them to someone. Boots the app if it is not running, runs a steps file (go, wait, click, type, press, upload, eval, shot, save-session) in a headless Chromium browser and returns the console and network log. Args - <steps.json> [--keep].
 ---
 
 # Drive
@@ -25,7 +25,7 @@ Skip steps 1 and 3 when every `go` in the steps file is a full `http(s)://` addr
 ## Steps file
 
 ```json
-{ "viewport": "1280x800", "timeoutMs": 10000, "steps": [ { "go": "/login" }, { "type": "#email", "text": "a@b.test" }, { "press": "Enter" }, { "wait": ".welcome" }, { "shot": "after-login" } ] }
+{ "viewport": "1280x800", "timeoutMs": 10000, "steps": [ { "go": "/login" }, { "type": "#email", "text": "a@b.test" }, { "press": "Enter" }, { "wait": ".welcome" }, { "shot": "after-login" }, { "save-session": "customer" } ] }
 ```
 
 `viewport` (default `1280x800`) and `timeoutMs` (default `browser.stepTimeoutMs`, else 10000, the wait for every step) are optional; the first `go` step without its own `timeoutMs` waits at least 60000 ms for its load event, unless the steps file sets `timeoutMs` (a dev server's first page build is slow). A step has exactly one action; any step may add `timeoutMs`.
@@ -40,6 +40,7 @@ Skip steps 1 and 3 when every `go` in the steps file is a full `http(s)://` addr
 - `eval`: a JS expression, awaited; the value is printed as JSON.
 - `shot`: a name (`[\w.-]+`); saves `<folder>/<name>.png`. Fails instead when a dev-server error overlay is on the page.
 - `sleep`: milliseconds.
+- `save-session`: a name (`[\w.-]+`); saves every cookie and this page's localStorage and sessionStorage for `capture --session <name>`; needs a page of the app (after a `go`); the file holds credentials and lives only in the temp folder.
 
 `fake` (optional list, top level) answers chosen requests with a made-up reply: `{ "url": "*/api/orders?*", "method": "GET", "status": 200, "json": {...} }`. `url` is a wildcard (`*` any run, `?` one character) that must match the whole request address; `method` is optional; give exactly one of `json`, `text` or `file` (path relative to the steps file, must exist); `type` overrides the content type. First match wins; other requests go through. Each answer prints `fake <METHOD> <url>`; a fake also answers the CORS preflight (OPTIONS) for its address. Show scale or rare data by faking replies, never by changing real data.
 
@@ -53,4 +54,4 @@ After editing source files with the app running (a fix, or a mutate-check of a U
 
 ## Reply
 
-The script's stdout exactly as printed (lines `step`, `eval`, `shot`, `console`, `exception`, `dialog`, `overlay`, `api`, `failed`, `fake`, `fake-error`, `fail`, `done`), then the folder's full path. `drive.log` in the folder holds the API (XHR/Fetch) responses and failed requests, not every request.
+The script's stdout exactly as printed (lines `step`, `eval`, `shot`, `session`, `console`, `exception`, `dialog`, `overlay`, `api`, `failed`, `fake`, `fake-error`, `fail`, `done`), then the folder's full path. `drive.log` in the folder holds the API (XHR/Fetch) responses and failed requests, not every request.
