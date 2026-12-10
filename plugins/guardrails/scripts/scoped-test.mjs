@@ -4,38 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectRoot, loadConfig } from './lib/project.mjs';
-
-const clean = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
-
-export function parseOutput(text, format) {
-  const lines = clean(text).split('\n');
-  if (format === 'dotnet') {
-    let total = 0;
-    let passed = 0;
-    let failed = 0;
-    let seen = false;
-    for (const l of lines) {
-      if (/No test matches the given testcase filter|No test is available/.test(l)) seen = true;
-      if (!/\bTotal:\s*\d+/.test(l)) continue;
-      seen = true;
-      const num = (k) => Number(new RegExp(`${k}:\\s*(\\d+)`).exec(l)?.[1] ?? 0);
-      total += num('Total');
-      passed += num('Passed');
-      failed += num('Failed');
-    }
-    if (!seen) return null;
-    const failures = lines.map((l) => /^\s*Failed (\S+)/.exec(l)?.[1]).filter(Boolean);
-    return { total, passed, failed, failures: [...new Set(failures)] };
-  }
-  if (format === 'vitest') {
-    const line = lines.find((l) => /^\s*Tests\s+.*\(\d+\)/.test(l));
-    if (!line) return null;
-    const num = (re) => Number(re.exec(line)?.[1] ?? 0);
-    const failures = lines.map((l) => /^\s*FAIL\s+(.+?)\s*$/.exec(l)?.[1]).filter(Boolean);
-    return { total: num(/\((\d+)\)/), passed: num(/(\d+) passed/), failed: num(/(\d+) failed/), failures: [...new Set(failures)] };
-  }
-  return null;
-}
+import { clean, parseOutput } from './lib/summary.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

@@ -1,0 +1,6 @@
+Test run summary: Zero tests ran - C:\work\assembly.dll (net8.0|x64)
+  total: 0
+  failed: 0
+  succeeded: 0
+  skipped: 0
+  duration: 120ms
