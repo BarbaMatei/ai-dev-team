@@ -385,15 +385,19 @@ const hasBash = spawnSync('bash', ['-c', 'command -v node'], { env: cleanEnv() }
 const noBash = hasBash ? false : 'bash with node is not available';
 const slash = (p) => p.replaceAll('\\', '/');
 
-function actionStep(dir) {
+function actionStep(dir, { latest = 'auto', ghFails = true } = {}) {
   const yml = fs.readFileSync(actionYml, 'utf8').replace(/\r\n/g, '\n');
   const body = yml.slice(yml.indexOf('run: |\n') + 7).split('\n').map((l) => l.slice(8)).join('\n');
   const temp = fs.mkdtempSync(path.join(base, 'runner-'));
   const output = path.join(temp, 'github-output.txt');
+  const ghLog = path.join(temp, 'gh-args.txt');
   fs.writeFileSync(output, '');
-  const env = { ...cleanEnv(), GITHUB_ACTION_PATH: slash(path.dirname(actionYml)), GITHUB_OUTPUT: slash(output), GITHUB_REF_NAME: 'main', RUNNER_TEMP: slash(temp) };
-  const r = spawnSync('bash', ['-c', `gh() { return 1; }\n${body.replaceAll('${{ github.token }}', 'x')}`], { cwd: dir, env, encoding: 'utf8' });
-  return { code: r.status, err: r.stderr, output: fs.readFileSync(output, 'utf8') };
+  fs.writeFileSync(ghLog, '');
+  const env = { ...cleanEnv(), GITHUB_ACTION_PATH: slash(path.dirname(actionYml)), GITHUB_OUTPUT: slash(output), GITHUB_REF_NAME: 'main', RUNNER_TEMP: slash(temp), INPUT_LATEST: latest };
+  const gh = `gh() { echo "$*" >> "${slash(ghLog)}"; return ${ghFails ? 1 : 0}; }`;
+  const script = body.replaceAll('${{ github.token }}', 'x');
+  const r = spawnSync('bash', ['-c', `${gh}\n${script}`], { cwd: dir, env, encoding: 'utf8' });
+  return { code: r.status, err: r.stderr, output: fs.readFileSync(output, 'utf8'), gh: fs.readFileSync(ghLog, 'utf8') };
 }
 
 function threeWithOrigin() {
@@ -426,4 +430,23 @@ test('with nothing to release the action outputs an empty list', { skip: noBash 
   const r = actionStep(dir);
   assert.equal(r.code, 0, r.err);
   assert.equal(r.output, 'released=[]\n');
+});
+
+test('latest "false" creates the release page with --latest=false, "auto" without it, anything else stops first', { skip: noBash }, () => {
+  for (const latest of ['false', 'auto']) {
+    const { dir } = threeWithOrigin();
+    commit(dir, 'fix: only a', 'pkgs/a/x.txt');
+    const r = actionStep(dir, { latest, ghFails: false });
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.gh, /^release create a-v0\.1\.1 --title a 0\.1\.1 --notes-file .+\n$/);
+    assert.equal(r.gh.includes('--latest=false'), latest === 'false');
+  }
+  const { dir, bare } = threeWithOrigin();
+  commit(dir, 'fix: only a', 'pkgs/a/x.txt');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const r = actionStep(dir, { latest: 'no', ghFails: false });
+  assert.equal(r.code, 2);
+  assert.equal(r.err, 'release: input latest must be auto or false\n');
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  assert.equal(git(bare, 'tag', '--list'), 'a-v0.1.0\nb-v0.1.0\nc-v0.1.0');
 });

@@ -4,6 +4,9 @@ inputs:
   node-version:
     description: Node version used to run the release script
     default: "22"
+  latest:
+    description: '"false" creates the GitHub releases without marking them Latest (packages released beside an app''s own releases); "auto" lets GitHub decide'
+    default: auto
 outputs:
   released:
     description: JSON array of {"name","version","tag"}, one per tag pushed; [] when nothing was released
@@ -17,8 +20,15 @@ runs:
     - name: Release
       id: release
       shell: bash
+      env:
+        INPUT_LATEST: ${{ inputs.latest }}
       run: |
         set -euo pipefail
+        latest="$INPUT_LATEST"
+        if [ "$latest" != "auto" ] && [ "$latest" != "false" ]; then
+          echo "release: input latest must be auto or false" >&2
+          exit 2
+        fi
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         out="$RUNNER_TEMP/release-output.txt"
@@ -31,9 +41,11 @@ runs:
         git push --atomic origin "HEAD:${GITHUB_REF_NAME}" --follow-tags
         node "$GITHUB_ACTION_PATH/scripts/released.mjs" "$out" >> "$GITHUB_OUTPUT"
         failed=""
+        flag=""
+        if [ "$latest" = "false" ]; then flag="--latest=false"; fi
         while read -r kind name version tag notes; do
           if [ "$kind" = "release" ]; then
-            if GH_TOKEN="${{ github.token }}" gh release create "$tag" --title "$name $version" --notes-file "$notes"; then
+            if GH_TOKEN="${{ github.token }}" gh release create "$tag" --title "$name $version" --notes-file "$notes" $flag; then
               echo "released $name $version as $tag"
             else
               failed="$failed $tag"
