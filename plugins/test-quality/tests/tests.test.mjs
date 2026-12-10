@@ -189,6 +189,32 @@ describe('tests.mjs whitespace-only edits', () => {
     put(dir, 'src/a.spec.ts', SPEC.replace("'untouched'", "'renamed'"));
     assert.equal(lines(dir)[0], 'src/a.spec.ts:10\trenamed');
   });
+
+  const moved = () => {
+    const dir = repo({ 'src/a.spec.ts': SPEC });
+    git(dir, ['checkout', '-q', '-b', 'feat']);
+    fs.mkdirSync(path.join(dir, 'web'));
+    git(dir, ['mv', 'src/a.spec.ts', 'web/a.spec.ts']);
+    return dir;
+  };
+
+  it('does not list the tests of a file moved without changes', () => {
+    const dir = moved();
+    git(dir, ['commit', '-q', '-m', 'mv']);
+    assert.deepEqual(lines(dir), ['no new or changed tests']);
+  });
+
+  it('lists only the edited test of a moved file', () => {
+    const dir = moved();
+    put(dir, 'web/a.spec.ts', SPEC.replace('toBe(1)', 'toBe(7)'));
+    assert.deepEqual(lines(dir), ['web/a.spec.ts:6\tedited', '1 new or changed test(s) in 1 file(s)']);
+  });
+
+  it('compares a moved file with its old path, so a re-wrap is not new', () => {
+    const dir = moved();
+    put(dir, 'web/a.spec.ts', SPEC.replace('expect(compute(1, 2, 3)).toBe(6);', 'expect(\n      compute(\n        1,\n        2,\n        3\n      )\n    ).toBe(6);'));
+    assert.deepEqual(lines(dir), ['no new or changed tests']);
+  });
 });
 
 describe('tests.mjs brackets in strings and comments', () => {
