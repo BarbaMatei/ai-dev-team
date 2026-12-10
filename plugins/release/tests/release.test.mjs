@@ -366,6 +366,8 @@ test('a .NET version file the plugin cannot keep exact exits 2 with one line and
     [group('    <Version>$(BaseVersion)</Version>\n'), 'has a <Version> that is not a plain x.y.z'],
     [group('    <Version>1.2.3-beta</Version>\n'), 'has a <Version> that is not a plain x.y.z'],
     [group('    <TargetFramework>net10.0</TargetFramework>\n'), 'has no <Version>'],
+    ['<Project>\n  <ItemGroup>\n    <PackageReference Include="Dep">\n      <Version>13.0.1</Version>\n    </PackageReference>\n  </ItemGroup>\n</Project>\n', 'has no <Version>'],
+    [group('    <Version>1.2.0</Version>\n    <PackageVersion>1.0.0</PackageVersion>\n'), 'sets <PackageVersion>, so the packed version could differ from the tag'],
   ]) {
     const dir = repo({ 'Lib.csproj': text }, { release: { versionFile: 'Lib.csproj' } });
     git(dir, 'tag', 'v1.2.0');
