@@ -277,3 +277,92 @@ test('rules without a file prints usage and exits 2', () => {
   assert.equal(r.code, 2);
   assert.match(r.err, /^review: usage: /);
 });
+
+test('check reports a glob whose folder moved, and exits 0 once it is fixed', () => {
+  const dir = repo(files, cfg);
+  git(dir, ['mv', 'src/auth', 'src/login']);
+  const r = run(dir, 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'auth\tsrc/auth/*.ts\n');
+  put(dir, '.claude/ai-dev-team.json', JSON.stringify({ ...cfg, areas: { auth: ['src/login/*.ts'] } }));
+  const fixed = run(dir, 'check');
+  assert.equal(fixed.code, 0, fixed.err);
+  assert.equal(fixed.out, '');
+});
+
+test('check sees a move that is not staged yet', () => {
+  const dir = repo(files, cfg);
+  fs.renameSync(path.join(dir, 'src', 'auth'), path.join(dir, 'src', 'login'));
+  assert.equal(run(dir, 'check').out, 'auth\tsrc/auth/*.ts\n');
+});
+
+test('check ignores ignored folders and counts new untracked files', () => {
+  const dir = repo({ ...files, '.gitignore': 'build/\n' }, { areas: { gen: ['build/**'], fresh: ['src/fresh/*.ts'] } });
+  put(dir, 'build/out.ts', 'x\n');
+  put(dir, 'src/fresh/a.ts', 'x\n');
+  const r = run(dir, 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'gen\tbuild/**\n');
+});
+
+test('check reports an exclusion glob that matches nothing', () => {
+  const r = run(repo(files, { areas: { auth: ['src/auth/*.ts', '!src/auth/gone/*.ts'] } }), 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'auth\t!src/auth/gone/*.ts\n');
+});
+
+test('check names a trigger that no area defines', () => {
+  const r = run(repo(files, { ...cfg, triggers: ['pay', 'billing'] }), 'check');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'trigger: billing (no such area)\n');
+});
+
+test('unowned lists files in no area and exits 1; adding the file to an area clears it', () => {
+  const dir = repo(files, cfg);
+  const r = run(dir, 'unowned', '--ext', 'ts');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'src/other/c.ts\n');
+  const fixed = run(repo(files, { ...cfg, areas: { ...cfg.areas, other: ['src/other/**'] } }), 'unowned', '--ext', 'ts');
+  assert.equal(fixed.code, 0, fixed.err);
+  assert.equal(fixed.out, '');
+});
+
+test('unowned without --ext lists every file in no area', () => {
+  const r = run(repo(files, cfg), 'unowned');
+  assert.deepEqual(r.out.trim().split('\n'), ['.claude/ai-dev-team.json', '.claude/rules/pay.md', 'src/other/c.ts']);
+});
+
+test('unownedIgnore hides files, --ext takes dots and any case, ignored files never show', () => {
+  const dir = repo({ ...files, '.gitignore': 'build/\n' }, { ...cfg, unownedIgnore: ['src/other/**'] });
+  put(dir, 'build/gen.cs', 'x\n');
+  put(dir, 'src/new/x.cs', 'x\n');
+  const r = run(dir, 'unowned', '--ext', '.CS,ts');
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.out, 'src/new/x.cs\n');
+});
+
+test('unowned honours ! exclusions in area globs and in unownedIgnore', () => {
+  const c = { areas: { src: ['src/**', '!src/other/**'] }, unownedIgnore: ['.claude/**', '!.claude/rules/**'] };
+  assert.deepEqual(run(repo(files, c), 'unowned').out.trim().split('\n'), ['.claude/rules/pay.md', 'src/other/c.ts']);
+});
+
+test('check and unowned give the same answer from a sub-folder and in a linked worktree', () => {
+  const dir = repo(files, cfg);
+  git(dir, ['mv', 'src/auth', 'src/login']);
+  git(dir, ['commit', '-q', '-m', 'move']);
+  const wt = path.join(base, 'wt-areas');
+  git(dir, ['worktree', 'add', '-q', wt, '-b', 'wt']);
+  for (const cwd of [path.join(dir, 'src', 'pay'), wt]) {
+    assert.equal(runScript(script, cwd, ['check']).out, 'auth\tsrc/auth/*.ts\n');
+    assert.equal(runScript(script, cwd, ['unowned', '--ext', 'ts']).out, 'src/login/seed.ts\nsrc/other/c.ts\n');
+  }
+});
+
+test('unowned refuses a bad unownedIgnore or a missing --ext value with exit 2', () => {
+  const bad = run(repo(files, { ...cfg, unownedIgnore: 'src/**' }), 'unowned');
+  assert.equal(bad.code, 2);
+  assert.equal(bad.err, 'review: .claude/ai-dev-team.json: unownedIgnore must be an array of strings\n');
+  const noExt = run(repo(files, cfg), 'unowned', '--ext');
+  assert.equal(noExt.code, 2);
+  assert.match(noExt.err, /^review: usage: areas\.mjs /);
+});

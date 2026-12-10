@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { base, cleanEnv, repo, run as runScript } from './helpers.mjs';
 import { mutateLine } from '../scripts/mutate-check.mjs';
+import { ranNoTest } from '../scripts/lib/runner.mjs';
 
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'mutate-check.mjs');
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -203,6 +204,29 @@ test('"No test files found" with exit 1 gives the no-test INVALID, not "fails be
   const r = mc(dir, ['--line', '2']);
   assert.equal(r.code, 1);
   assert.match(lastLine(r), /^INVALID: no test ran: --test is the value put in place of \{filter\} in: node check\.mjs$/);
+});
+
+test('a run where one test project has no match and another passes gives GUARDED, not "no test ran"', () => {
+  const body = [
+    "const keep = fs.readFileSync('src.txt', 'utf8').split(/\\r?\\n/)[1] === 'keep';",
+    "console.log('No test matches the given testcase filter `FullyQualifiedName~x` in /w/A.Tests.dll');",
+    "console.log('Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 1 s - B.Tests.dll (net8.0)');",
+    'process.exit(keep ? 0 : 1);',
+  ].join('\n');
+  const dir = proj('one\nkeep\nthree\n', { t: { command: 'node check.mjs {filter}' } }, { 'check.mjs': fake(body) });
+  const r = mc(dir, ['--line', '2']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(lastLine(r), 'GUARDED');
+});
+
+test('ranNoTest trusts the summed test total over per-project no-match lines', () => {
+  const none = (p) => `No test matches the given testcase filter \`FullyQualifiedName~x\` in /w/${p}.Tests.dll`;
+  const total3 = 'Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 1 s - B.Tests.dll (net8.0)';
+  assert.equal(ranNoTest(`${none('A')}\n${none('B')}`), true);
+  assert.equal(ranNoTest('Test run summary: Zero tests ran - /w/A.Tests.dll (net8.0|x64)\n  total: 0\n  failed: 0\n  succeeded: 0\n  skipped: 0'), true);
+  assert.equal(ranNoTest('{\n  total: 3,\n}\nNo test files found'), true);
+  assert.equal(ranNoTest(`${none('A')}\n${total3}`), false);
+  assert.equal(ranNoTest('stdout | x\n{\n  a: 1,\n  failed: 0\n}\n      Tests  3 passed (3)'), false);
 });
 
 test("--replace-file puts the file's one line, double quotes included, on the target line", () => {

@@ -1,0 +1,43 @@
+passed PassedTest1 (10s 000ms)
+  Standard output
+    Hello!
+  Error output
+    Oh no!
+skipped SkippedTest1 (10s 000ms)
+  Standard output
+    Hello!
+  Error output
+    Oh no!
+failed (canceled) TimedoutTest1 (10s 000ms)
+  Standard output
+    Hello!
+  Error output
+    Oh no!
+failed (canceled) CanceledTest1 (10s 000ms)
+  Standard output
+    Hello!
+  Error output
+    Oh no!
+failed FailedTest1 (10s 000ms)
+  Tests failed
+  Expected
+    ABC
+  Actual
+    DEF
+    at FailingTest() in C:\work\codefile.cs:10
+  Standard output
+    Hello!
+  Error output
+    Oh no!
+
+  Out of process file artifacts produced:
+    - C:\work\artifact1.txt
+  In process file artifacts produced:
+    - C:\work\artifact2.txt
+
+Test run summary: Failed! - C:\work\assembly.dll (net8.0|x64)
+  total: 5
+  failed: 3
+  succeeded: 1
+  skipped: 1
+  duration: 3652058d 23h 59m 59s 999ms

@@ -89,20 +89,28 @@ function findBase(root, explicit, given) {
 }
 
 function addedByFile(root, base) {
-  const d = git(root, ['diff', '--no-color', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '-U0', base]);
+  const d = git(root, ['diff', '--no-color', '-M', '--src-prefix=a/', '--dst-prefix=b/', '-U0', base]);
   if (d.status !== 0) fail(`git diff: ${(d.stderr || '').split('\n')[0]}`);
   const files = new Map();
+  const from = new Map();
   let set = null;
   let header = false;
+  let old = null;
   for (const line of d.stdout.split('\n')) {
     if (line.startsWith('diff --git ')) {
       header = true;
       set = null;
+      old = null;
     } else if (header && line.startsWith('@@')) header = false;
+    if (header && line.startsWith('rename from ')) old = toPosix(line.slice(12));
     if (header && line.startsWith('+++ ')) {
       const p = line.slice(4).replace(/\t.*$/, '');
       set = null;
-      if (p !== '/dev/null') files.set(toPosix(p.replace(/^b\//, '')), (set = new Set()));
+      if (p !== '/dev/null') {
+        const f = toPosix(p.replace(/^b\//, ''));
+        files.set(f, (set = new Set()));
+        if (old) from.set(f, old);
+      }
     } else if (set && !header && line.startsWith('@@')) {
       const m = /\+(\d+)(?:,(\d+))?/.exec(line);
       const n = m[2] === undefined ? 1 : Number(m[2]);
@@ -111,12 +119,13 @@ function addedByFile(root, base) {
   }
   const u = git(root, ['ls-files', '-z', '--others', '--exclude-standard']);
   for (const f of u.stdout.split('\0').filter(Boolean)) files.set(toPosix(f), null);
-  return files;
+  return { files, from };
 }
 
 function collect(root, globs, base) {
   const out = [];
-  const entries = [...addedByFile(root, base)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const { files, from } = addedByFile(root, base);
+  const entries = [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [file, added] of entries) {
     if (!matchesAny(file, globs)) continue;
     let text;
@@ -129,7 +138,7 @@ function collect(root, globs, base) {
     if (lines[lines.length - 1] === '') lines.pop();
     const decls = findTests(lines, file);
     const all = added ?? new Set(lines.map((_, i) => i + 1));
-    const known = added ? baseKeys(root, base, file) : new Set();
+    const known = added ? baseKeys(root, base, from.get(file) ?? file) : new Set();
     const idx = new Map(decls.map((d, i) => [d.line, i]));
     const tests = changedTests(decls, all, lines.length).filter((t) => !known.has(bodyKey(lines, decls, idx.get(t.line), file)));
     if (tests.length) out.push({ file, lines, tests, firstLine: decls[0].line });

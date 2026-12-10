@@ -53,7 +53,7 @@ node scripts/scoped-test.mjs <kind> <filter>
 | `BUILD FAILED` + first 10 lines matching `buildError` | build broke | child code |
 | last 30 lines | `format` unknown or no summary found | child code |
 
-`format` is `dotnet` or `vitest`. Unknown kind or invalid config: one line on stderr, exit 2.
+`format` is `dotnet` or `vitest`. `dotnet` sums the classic `Total:` line of every test project and the Microsoft.Testing.Platform `total:`/`failed:`/`succeeded:` block, and names failing tests from both. Unknown kind or invalid config: one line on stderr, exit 2.
 
 ## Test lock
 

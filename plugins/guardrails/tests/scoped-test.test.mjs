@@ -5,11 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseOutput, acquireLock } from '../scripts/scoped-test.mjs';
+import { acquireLock } from '../scripts/scoped-test.mjs';
+import { parseOutput } from '../scripts/lib/summary.mjs';
 
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'scoped-test.mjs');
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gr-st-'));
 let n = 0;
+
+const fixture = (name) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', name), 'utf8');
 
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 
@@ -35,6 +38,26 @@ test('parseOutput reads vitest output with ANSI codes and CRLF', () => {
 test('parseOutput returns null for unknown format or no summary', () => {
   assert.equal(parseOutput(dotnet, 'other'), null);
   assert.equal(parseOutput('nothing here', 'dotnet'), null);
+});
+
+test('parseOutput sums the classic summary of every test project and skips a project with no match', () => {
+  assert.deepEqual(parseOutput(fixture('dotnet-multi.txt'), 'dotnet'), { total: 8, passed: 7, failed: 1, failures: ['App.Tests.CalcTests.Adds_two'] });
+});
+
+const mtpFailed = { total: 5, passed: 1, failed: 3, failures: ['TimedoutTest1', 'CanceledTest1', 'FailedTest1'] };
+
+test('parseOutput reads a Microsoft.Testing.Platform failed run', () => {
+  assert.deepEqual(parseOutput(fixture('mtp-fail.txt'), 'dotnet'), mtpFailed);
+});
+
+test('parseOutput reads coloured Microsoft.Testing.Platform output with CRLF', () => {
+  const text = fixture('mtp-fail-ansi.txt').replaceAll('\u241b', '\x1b').replace(/\r?\n/g, '\r\n');
+  assert.deepEqual(parseOutput(text, 'dotnet'), mtpFailed);
+});
+
+test('parseOutput reads Microsoft.Testing.Platform pass and zero-test runs', () => {
+  assert.deepEqual(parseOutput(fixture('mtp-pass.txt'), 'dotnet'), { total: 3, passed: 3, failed: 0, failures: [] });
+  assert.deepEqual(parseOutput(fixture('mtp-zero.txt'), 'dotnet'), { total: 0, passed: 0, failed: 0, failures: [] });
 });
 
 function project(config, raw) {
