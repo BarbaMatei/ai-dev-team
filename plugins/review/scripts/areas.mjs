@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canonical, globToRegExp, loadConfig, loadAreas, matchesAny, projectRoot, toPosix } from './lib/project.mjs';
 
-const USAGE = 'usage: areas.mjs touched [--base <ref>] | files <area> | of <file>... | rules <file>... | nearby --pattern <regex> [--max <n>] [--base <ref>] | check';
+const USAGE = 'usage: areas.mjs touched [--base <ref>] | files <area> | of <file>... | rules <file>... | nearby --pattern <regex> [--max <n>] [--base <ref>] | check | unowned [--ext <ext,...>]';
 const MAX_LINES = 30;
 const MAX_BYTES = 1024 * 1024;
 
@@ -70,6 +70,19 @@ function check(root, areas, cfg) {
   }
   for (const t of cfg.triggers ?? []) if (!areas.some((a) => a.name === t)) out.push(`trigger: ${t} (no such area)`);
   for (const l of out) process.stdout.write(`${l}\n`);
+  if (out.length) process.exitCode = 1;
+}
+
+function unowned(root, areas, cfg, args) {
+  const ig = cfg.unownedIgnore;
+  if (ig !== undefined && !(Array.isArray(ig) && ig.every((g) => typeof g === 'string'))) fail('.claude/ai-dev-team.json: unownedIgnore must be an array of strings');
+  const extArg = flag(args, '--ext');
+  if (args.includes('--ext') && (extArg === undefined || extArg.startsWith('--'))) fail(USAGE);
+  const exts = extArg === undefined ? null : extArg.split(',').map((e) => e.trim().replace(/^\./, '').toLowerCase());
+  const ignored = tester(ig ?? []);
+  const owners = areas.map((a) => tester(a.globs));
+  const out = present(root).filter((f) => (!exts || exts.includes(path.extname(f).slice(1).toLowerCase())) && !ignored(f) && !owners.some((own) => own(f)));
+  for (const f of out) process.stdout.write(`${f}\n`);
   if (out.length) process.exitCode = 1;
 }
 
@@ -156,7 +169,7 @@ function nearby(root, areas, args) {
 }
 
 const [cmd, ...args] = process.argv.slice(2);
-if (!['touched', 'files', 'of', 'rules', 'nearby', 'check'].includes(cmd) || ((cmd === 'files' || cmd === 'of' || cmd === 'rules') && !args[0])) fail(USAGE);
+if (!['touched', 'files', 'of', 'rules', 'nearby', 'check', 'unowned'].includes(cmd) || ((cmd === 'files' || cmd === 'of' || cmd === 'rules') && !args[0])) fail(USAGE);
 const root = projectRoot(process.cwd());
 let cfg;
 let areas;
@@ -171,4 +184,5 @@ else if (cmd === 'files') listFiles(root, areas, args[0]);
 else if (cmd === 'of') of(root, areas, args);
 else if (cmd === 'rules') rules(root, areas, args);
 else if (cmd === 'check') check(root, areas, cfg);
+else if (cmd === 'unowned') unowned(root, areas, cfg, args);
 else nearby(root, areas, args);
