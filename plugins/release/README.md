@@ -52,4 +52,7 @@ Use the latest `release-v...` tag of this repository for `<version>`. The `relea
 - A protected branch needs a key that may bypass the protection; the built-in token cannot push to it.
 - Pushes made with the built-in token do not start other workflows; pushes made with a deploy key do, so skip the `chore(release)` commits as above.
 
-- For a project with one version, semantic-release is the usual choice; this plugin is for repositories that release several packages separately.
+## Next to another release tool
+
+Give this plugin a `tag` that starts with `{name}`, list only package folders, and set `latest: false`. Run both tools in one workflow, one job after the other.
+Details and an example are in [next-to-another-tool.md](next-to-another-tool.md).
