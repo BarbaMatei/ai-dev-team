@@ -11,7 +11,7 @@ Proven code review for Claude Code: a review finding counts only when a failing 
 | `prove-findings` skill | Keeps only findings a fresh subagent's failing test proves | `tests`, `areas`, `rulesDir` |
 | `fix-findings` skill | Fixes proven bugs with the owner, one at a time: checks each on the running app (browser plugin) or with its failing test, edits only after the owner's word, ends with `review-bolt --ask` | `tests`, `browser`, `fix` |
 | `design-critic` agent | One adversarial pass over a design before coding a trigger-area change | `rulesDir` |
-| `areas.mjs` | Touched areas and trigger, files of an area, areas of a file, the same bug shape nearby | `rulesDir`, `areas`, `triggers` |
+| `areas.mjs` | Touched areas and trigger, files of an area, areas of a file, the same bug shape nearby, globs that match no file, files in no area | `rulesDir`, `areas`, `triggers`, `unownedIgnore` |
 | `decisions.mjs` | Matches a finding to past owner decisions | `decisions` |
 | `mutate-check.mjs` | Breaks one line, requires the test to fail, restores the file | `tests` |
 | `fix-setup.mjs` | Prints the settings a fix session needs, the container engine and each outside service's state, with what to do instead for each missing one | `tests`, `browser`, `fix` |
@@ -42,17 +42,17 @@ The PR body is written to `review-bolt-pr-<branch>.md` in the session's scratchp
 ## Scripts
 
 ```
-node scripts/areas.mjs touched [--base <ref>] | files <area> | of <file>... | rules <file>... | nearby --pattern <regex> [--max <n>] [--base <ref>]
+node scripts/areas.mjs touched [--base <ref>] | files <area> | of <file>... | rules <file>... | nearby --pattern <regex> [--max <n>] [--base <ref>] | check | unowned [--ext <ext,...>]
 node scripts/decisions.mjs --path <file> --text "<finding>"
 node scripts/mutate-check.mjs --file <path> --line <n> [--replace <text> | --replace-file <path>] --kind <tests key> --test <filter> [--test-name <name>]
 node scripts/fix-setup.mjs
 ```
 
-`of` prints `<file><TAB><area>,<area>` (`-` when none); `rules` prints `<rule file><TAB><file>` for each rule file whose area holds the file; `nearby --max <n>` prints nothing and exits 3 above `<n>` sites, so a too-broad pattern is narrowed. A claim that is what the spec asks for becomes `by-design` in prove-findings and lands under Risks.
+`of` prints `<file><TAB><area>,<area>` (`-` when none); `rules` prints `<rule file><TAB><file>` for each rule file whose area holds the file; `nearby --max <n>` prints nothing and exits 3 above `<n>` sites, so a too-broad pattern is narrowed. A claim that is what the spec asks for becomes `by-design` in prove-findings and lands under Risks. `check` prints `<area><TAB><glob>` for each glob that matches no file (an `!` exclusion too) and `trigger: <name> (no such area)` for each `triggers` name no area defines; `unowned` prints each file in no area, only the `--ext` extensions when given, minus the top-level `unownedIgnore` globs. Both read tracked and untracked files but never ignored ones, so moved and new files count before they are staged, and exit 1 when they print anything.
 
 For compiled languages set `tests.<kind>.buildError` (a regex of your compiler's error lines): without it a mutant that fails to compile reads as `GUARDED`, and mutate-check adds a `note:` line saying so.
 
-review-bolt and sweep-area file proven bugs (with repro and the proving test) as GitHub issues; on a public repo those issues are public, so use a private repo, or a label your private tracker picks up, if that matters. mutate-check prints `GUARDED` (exit 0), or `NOT GUARDED` / `INVALID: <reason>` (exit 1), as its last line, and always restores the file. Bad arguments or invalid config: one line on stderr, exit 2.
+review-bolt and sweep-area file proven bugs (with repro and the proving test) as GitHub issues; on a public repo those issues are public, so use a private repo, or a label your private tracker picks up, if that matters. mutate-check prints `GUARDED` (exit 0), or `NOT GUARDED` / `INVALID: <reason>` (exit 1), as its last line, and always restores the file. `INVALID: no test ran` means the run's test total, summed over every test project's summary, was 0, or, with no summary, a no-test line such as vitest's all-skipped count. Bad arguments or invalid config: one line on stderr, exit 2.
 Optional `tests.<kind>` keys: `nameArg` (appended for `--test-name`, holds `{name}`), `env` (strings added to the test's environment), `format` (`dotnet` or `vitest`: a failing baseline names its failing tests). `.claude/ai-dev-team.local.json` overrides any of them on this machine (objects merge, other values replace; add it to `.gitignore`).
 
 ## Does `/code-review` see `.claude/rules`?
